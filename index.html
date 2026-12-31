@@ -14,21 +14,29 @@ label{display:block;font-size:.85rem;color:var(--mut);margin-top:8px}
 input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;max-width:100%}
 input:not([type=checkbox]),select{width:100%}button{margin-top:10px}.main{background:var(--acc);color:var(--bg);width:100%;border:0}
 ul{list-style:none;padding:0;margin:0}li{display:flex;justify-content:space-between;gap:8px;margin-bottom:6px}li button{margin:0}small{color:var(--mut)}
+nav{display:flex;gap:8px;margin-bottom:12px}nav button{flex:1;margin:0}nav button[aria-pressed=true]{background:var(--acc);color:var(--bg)}
+[hidden]{display:none!important}.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}.cal button{margin:0;padding:6px 0;min-height:48px;min-width:0}.cal small{display:block;font-size:.7rem}
+.cal .off{opacity:.45}.cal .now{border:2px solid var(--ink)}.cal .Annual,.cal .Casual,.cal .Sick{color:#fff;border-color:transparent}.cal .Annual{background:#0f6b66}.cal .Casual{background:#8a5300}.cal .Sick{background:#a3324a}.cal .Annual small,.cal .Casual small,.cal .Sick small{color:#fff}
+.mh{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.mh button{margin:0;min-width:48px}li span{display:flex;gap:6px;align-items:start}
+.cal .plan{border:3px dashed var(--ink)}
 </style></head><body><main>
 <h1>Leave Tracker</h1>
+<nav><button id="tDash" aria-pressed="true">Dashboard</button><button id="tMan" aria-pressed="false">Add / manage</button></nav>
 <label>Year<select id="year"></select></label><div id="bals" style="margin-top:12px"></div>
-<h2>Add leave</h2><section><form id="f">
+<div id="dash"><h2>Calendar</h2><section><div class="mh"><button id="prev" aria-label="Previous month">&lt;</button><b id="month"></b><button id="next" aria-label="Next month">&gt;</button></div><div class="cal" id="cal"></div>
+<small>A = Annual, C = Casual, S = Sick, ½ = half day, H = holiday, dashed border = planned. Tap a leave day to edit.</small></section></div>
+<div id="man" hidden><h2 id="ftitle">Add leave</h2><section><form id="f">
 <label>Type<select id="type"></select></label>
 <label>From<input type="date" id="from" required></label>
 <label>To<input type="date" id="to" required></label>
 <label><input type="checkbox" id="half"> Half day (single date only)</label>
 <label>Note<input id="note" maxlength="100"></label>
-<button class="main">Save leave</button></form></section>
+<button class="main" id="savebtn">Save leave</button><button type="button" id="cancel" hidden>Cancel edit</button></form></section>
 <h2>History</h2><ul id="list"></ul>
 <h2>Settings</h2><section>
 <label>Public holidays (YYYY-MM-DD, comma separated)<input id="hol"></label>
 <label>Weekend<select id="wk"><option value="0,6">Saturday and Sunday</option><option value="5,6">Friday and Saturday</option><option value="0">Sunday only</option></select></label>
-<button id="exp">Export backup</button> <label>Import backup<input type="file" id="imp" accept=".json"></label></section>
+<button id="exp">Export backup</button> <label>Import backup<input type="file" id="imp" accept=".json"></label></section></div>
 </main><script>
 const Q={Annual:14,Casual:7,Sick:7},KEY='leave.v1',$=id=>document.getElementById(id);
 let S={entries:[],hol:'',wk:'0,6'};
@@ -38,39 +46,67 @@ function days(e){const out=[],off=S.wk.split(',').map(Number),h=S.hol.split(',')
  for(let d=new Date(e.from+'T12:00Z');d<=new Date(e.to+'T12:00Z');d.setUTCDate(d.getUTCDate()+1)){
   const s=d.toISOString().slice(0,10);if(!off.includes(d.getUTCDay())&&!h.includes(s))out.push(s)}return out}
 const count=(e,y)=>days(e).filter(d=>d.startsWith(y)).length*(e.half?.5:1);
-const used=(t,y)=>S.entries.filter(e=>e.type===t).reduce((n,e)=>n+count(e,y),0);
+const todayStr=()=>{const t=new Date();return new Date(t-t.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const taken=(e,y)=>days(e).filter(d=>d.startsWith(y)&&d<=todayStr()).length*(e.half?.5:1);
+let E=null,M=new Date(new Date().getFullYear(),new Date().getMonth(),1);
+const used=(t,y,list=S.entries)=>list.filter(e=>e.type===t).reduce((n,e)=>n+count(e,y),0);
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n};
 function render(){
  const now=String(new Date().getFullYear()),cur=$('year').value||now;
- const ys=[...new Set([now,String(+now+1),...S.entries.flatMap(e=>[e.from.slice(0,4),e.to.slice(0,4)])])].sort();
+ const ys=[...new Set([cur,now,String(+now+1),...S.entries.flatMap(e=>[e.from.slice(0,4),e.to.slice(0,4)])])].sort();
  $('year').replaceChildren(...ys.map(y=>new Option(y)));$('year').value=cur;
  $('bals').replaceChildren(...Object.keys(Q).map(t=>{const u=used(t,cur),s=el('section');s.className='bal';
-  s.append(el('div',t+' leave'),el('b',(Q[t]-u)+' left'),el('small',' '+u+' used of '+Q[t]));
+  s.append(el('div',t+' leave'),el('b',(Q[t]-u)+' left'),el('small',' of '+Q[t]));
+  const tk=S.entries.filter(e=>e.type===t).reduce((n,e)=>n+taken(e,cur),0);s.append(el('div','Taken: '+tk+', Planned: '+(u-tk)));
   const bar=el('div'),i=el('i');bar.className='bar';i.style.width=Math.max(0,(Q[t]-u)/Q[t]*100)+'%';bar.append(i);s.append(bar);return s}));
  const rows=S.entries.filter(e=>e.from.startsWith(cur)||e.to.startsWith(cur)).sort((a,b)=>b.from.localeCompare(a.from));
- $('list').replaceChildren(...rows.map(e=>{const li=el('li'),d=el('div'),b=el('button','Delete');
-  d.append(el('div',e.type+': '+count(e,cur)+' day(s)'),el('small',e.from+(e.to!==e.from?' to '+e.to:'')+(e.note?', '+e.note:'')));
-  b.onclick=()=>{if(confirm('Delete this leave?')){S.entries=S.entries.filter(x=>x!==e);save();render()}};li.append(d,b);return li}));
+ $('list').replaceChildren(...rows.map(e=>{const li=el('li'),d=el('div'),b=el('button','Delete'),ed=el('button','Edit'),act=el('span');ed.onclick=()=>edit(e);
+  const k=taken(e,cur),n=count(e,cur),st=k===n?'Taken':k?'Partly taken':'Planned';
+  d.append(el('div',e.type+': '+n+' day(s), '+st),el('small',e.from+(e.to!==e.from?' to '+e.to:'')+(e.note?', '+e.note:'')));
+  b.onclick=()=>{if(confirm('Delete this leave?')){S.entries=S.entries.filter(x=>x!==e);if(E===e)stopEdit();save();render()}};act.append(ed,b);li.append(d,act);return li}));
  if(!rows.length)$('list').append(el('li','No leave recorded for '+cur+'.'));
+ calendar();
 }
+function calendar(){
+ const y=M.getFullYear(),m=M.getMonth(),off=S.wk.split(',').map(Number),hol=S.hol.split(',').map(s=>s.trim()),t=new Date(),today=todayStr();
+ $('month').textContent=M.toLocaleDateString(undefined,{month:'long',year:'numeric'});
+ const cells=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>el('small',d));
+ for(let i=0;i<M.getDay();i++)cells.push(el('span'));
+ for(let n=1;n<=new Date(y,m+1,0).getDate();n++){
+  const iso=y+'-'+String(m+1).padStart(2,'0')+'-'+String(n).padStart(2,'0'),es=S.entries.filter(e=>days(e).includes(iso)),b=el('button',n),h=hol.includes(iso);
+  b.type='button';
+  if(es.length){b.className=es[0].type+(iso>today?' plan':'');b.append(el('small',es.map(e=>e.type[0]+(e.half?'½':'')).join(' ')));b.onclick=()=>edit(es.length>1&&!confirm('OK edits the '+es[0].type+' half day, Cancel edits the '+es[1].type+' one.')?es[1]:es[0])}
+  else{if(h||off.includes(new Date(y,m,n).getDay()))b.className='off';if(h)b.append(el('small','H'))}
+  if(t.getFullYear()===y&&t.getMonth()===m&&t.getDate()===n)b.classList.add('now');
+  cells.push(b)}
+ $('cal').replaceChildren(...cells);
+}
+function tab(man){$('man').hidden=!man;$('dash').hidden=man;$('tMan').setAttribute('aria-pressed',man);$('tDash').setAttribute('aria-pressed',!man)}
+function stopEdit(){E=null;$('f').reset();$('ftitle').textContent='Add leave';$('savebtn').textContent='Save leave';$('cancel').hidden=true}
+function edit(e){E=e;tab(true);$('type').value=e.type;$('from').value=e.from;$('to').value=e.to;$('half').checked=e.half;$('note').value=e.note||'';
+ $('ftitle').textContent='Edit leave';$('savebtn').textContent='Update leave';$('cancel').hidden=false;$('ftitle').scrollIntoView()}
+function move(n){M=new Date(M.getFullYear(),M.getMonth()+n,1);const y=String(M.getFullYear());$('year').add(new Option(y));$('year').value=y;render()}
+$('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);
+$('tDash').onclick=()=>tab(false);$('tMan').onclick=()=>tab(true);$('cancel').onclick=stopEdit;
 $('type').replaceChildren(...Object.keys(Q).map(t=>new Option(t)));
 $('from').onchange=()=>{if(!$('to').value||$('to').value<$('from').value)$('to').value=$('from').value};
 $('f').onsubmit=ev=>{ev.preventDefault();
  const e={type:$('type').value,from:$('from').value,to:$('to').value,half:$('half').checked,note:$('note').value.trim()};
  if(e.to<e.from)return alert('"To" date is before "From" date.');
  if(e.half&&e.from!==e.to)return alert('Half day needs a single date.');
+ const others=S.entries.filter(x=>x!==E);
  const nd=days(e);if(!nd.length)return alert('Those dates are all weekends or holidays.');
- if(S.entries.some(x=>!(x.half&&e.half&&x.from===e.from&&S.entries.filter(z=>z.from===e.from).length<2)&&days(x).some(d=>nd.includes(d))))return alert('These dates overlap leave you already recorded.');
- for(const y of new Set(nd.map(d=>d.slice(0,4)))){const left=Q[e.type]-used(e.type,y)-count(e,y);
+ if(others.some(x=>!(x.half&&e.half&&x.from===e.from&&others.filter(z=>z.from===e.from).length<2)&&days(x).some(d=>nd.includes(d))))return alert('These dates overlap leave you already recorded.');
+ for(const y of new Set(nd.map(d=>d.slice(0,4)))){const left=Q[e.type]-used(e.type,y,others)-count(e,y);
   if(left<0&&!confirm(e.type+' leave will be over by '+(-left)+' day(s) in '+y+'. Save anyway?'))return}
- S.entries.push(e);save();$('f').reset();$('year').value=e.from.slice(0,4);render()};
-$('year').onchange=render;
+ if(E)S.entries[S.entries.indexOf(E)]=e;else S.entries.push(e);save();stopEdit();M=new Date(+e.from.slice(0,4),+e.from.slice(5,7)-1,1);$('year').add(new Option(e.from.slice(0,4)));$('year').value=e.from.slice(0,4);render()};
+$('year').onchange=()=>{M=new Date(+$('year').value,M.getMonth(),1);render()};
 $('hol').value=S.hol;$('wk').value=S.wk;
 $('hol').onchange=$('wk').onchange=()=>{S.hol=$('hol').value;S.wk=$('wk').value;save();render()};
 $('exp').onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='leave-backup.json';a.click()};
 $('imp').onchange=async()=>{try{const d=JSON.parse(await $('imp').files[0].text());
  const ok=/^\d{4}-\d\d-\d\d$/;if(!d.entries.every(e=>Q[e.type]&&ok.test(e.from)&&ok.test(e.to)))throw 0;
- if(confirm('Replace all data on this device with the backup?')){S={entries:d.entries,hol:String(d.hol||''),wk:d.wk||'0,6'};save();$('hol').value=S.hol;$('wk').value=S.wk;render()}
+ if(confirm('Replace all data on this device with the backup?')){stopEdit();S={entries:d.entries,hol:String(d.hol||''),wk:d.wk||'0,6'};save();$('hol').value=S.hol;$('wk').value=S.wk;render()}
 }catch(e){alert('That file is not a valid backup.')}$('imp').value=''};
 render();
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
