@@ -21,8 +21,9 @@ nav{display:flex;gap:8px;margin-bottom:12px}nav button{flex:1;margin:0}nav butto
 .cal .plan{border:3px dashed var(--ink)}
 </style></head><body><main>
 <h1>Leave Tracker</h1>
-<nav><button id="tDash" aria-pressed="true">Dashboard</button><button id="tMan" aria-pressed="false">Add / manage</button></nav>
+<nav><button id="tDash" aria-pressed="true">Dashboard</button><button id="tMan" aria-pressed="false">Manage leaves</button></nav>
 <label>Year<select id="year"></select></label><div id="bals" style="margin-top:12px"></div>
+<section id="setup" hidden><b id="stitle"></b><form id="ef"><label>Annual<input type="number" id="eA" min="0" max="366" step="0.5" value="14" required></label><label>Casual<input type="number" id="eC" min="0" max="366" step="0.5" value="7" required></label><label>Sick<input type="number" id="eS" min="0" max="366" step="0.5" value="7" required></label><button class="main">Save entitlement</button></form><small>It can't be changed after saving.</small></section>
 <div id="dash"><h2>Calendar</h2><section><div class="mh"><button id="prev" aria-label="Previous month">&lt;</button><b id="month"></b><button id="next" aria-label="Next month">&gt;</button></div><div class="cal" id="cal"></div>
 <small>A = Annual, C = Casual, S = Sick, ½ = half day, H = holiday, dashed border = planned. Tap a leave day to edit.</small></section></div>
 <div id="man" hidden><h2 id="ftitle">Add leave</h2><section><form id="f">
@@ -32,14 +33,14 @@ nav{display:flex;gap:8px;margin-bottom:12px}nav button{flex:1;margin:0}nav butto
 <label><input type="checkbox" id="half"> Half day (single date only)</label>
 <label>Note<input id="note" maxlength="100"></label>
 <button class="main" id="savebtn">Save leave</button><button type="button" id="cancel" hidden>Cancel edit</button></form></section>
-<h2>History</h2><ul id="list"></ul>
+<h2>History</h2><button type="button" id="xls">Download Excel</button><ul id="list"></ul>
 <h2>Settings</h2><section>
 <label>Public holidays (YYYY-MM-DD, comma separated)<input id="hol"></label>
 <label>Weekend<select id="wk"><option value="0,6">Saturday and Sunday</option><option value="5,6">Friday and Saturday</option><option value="0">Sunday only</option></select></label>
 <button id="exp">Export backup</button> <label>Import backup<input type="file" id="imp" accept=".json"></label></section></div>
 </main><script>
 const Q={Annual:14,Casual:7,Sick:7},KEY='leave.v1',$=id=>document.getElementById(id);
-let S={entries:[],hol:'',wk:'0,6'};
+let S={entries:[],hol:'',wk:'0,6',ent:{}};
 try{S=Object.assign(S,JSON.parse(localStorage.getItem(KEY)))}catch(e){alert('Saved data could not be read. Import a backup.')}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Could not save on this device.')}};
 function days(e){const out=[],off=S.wk.split(',').map(Number),h=S.hol.split(',').map(s=>s.trim());
@@ -48,6 +49,7 @@ function days(e){const out=[],off=S.wk.split(',').map(Number),h=S.hol.split(',')
 const count=(e,y)=>days(e).filter(d=>d.startsWith(y)).length*(e.half?.5:1);
 const todayStr=()=>{const t=new Date();return new Date(t-t.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const taken=(e,y)=>days(e).filter(d=>d.startsWith(y)&&d<=todayStr()).length*(e.half?.5:1);
+const locked=e=>days(e).every(d=>d<=todayStr());
 let E=null,M=new Date(new Date().getFullYear(),new Date().getMonth(),1);
 const used=(t,y,list=S.entries)=>list.filter(e=>e.type===t).reduce((n,e)=>n+count(e,y),0);
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n};
@@ -55,12 +57,13 @@ function render(){
  const now=String(new Date().getFullYear()),cur=$('year').value||now;
  const ys=[...new Set([cur,now,String(+now+1),...S.entries.flatMap(e=>[e.from.slice(0,4),e.to.slice(0,4)])])].sort();
  $('year').replaceChildren(...ys.map(y=>new Option(y)));$('year').value=cur;
- $('bals').replaceChildren(...Object.keys(Q).map(t=>{const u=used(t,cur),s=el('section');s.className='bal';
-  s.append(el('div',t+' leave'),el('b',(Q[t]-u)+' left'),el('small',' of '+Q[t]));
+ const q=S.ent[cur];$('setup').hidden=!!q;$('stitle').textContent='Set your leave entitlement for '+cur;
+ $('bals').replaceChildren(...Object.keys(q||{}).map(t=>{const u=used(t,cur),s=el('section');s.className='bal';
+  s.append(el('div',t+' leave'),el('b',(q[t]-u)+' left'),el('small',' of '+q[t]));
   const tk=S.entries.filter(e=>e.type===t).reduce((n,e)=>n+taken(e,cur),0);s.append(el('div','Taken: '+tk+', Planned: '+(u-tk)));
-  const bar=el('div'),i=el('i');bar.className='bar';i.style.width=Math.max(0,(Q[t]-u)/Q[t]*100)+'%';bar.append(i);s.append(bar);return s}));
+  const bar=el('div'),i=el('i');bar.className='bar';i.style.width=(q[t]?Math.max(0,(q[t]-u)/q[t]*100):0)+'%';bar.append(i);s.append(bar);return s}));
  const rows=S.entries.filter(e=>e.from.startsWith(cur)||e.to.startsWith(cur)).sort((a,b)=>b.from.localeCompare(a.from));
- $('list').replaceChildren(...rows.map(e=>{const li=el('li'),d=el('div'),b=el('button','Delete'),ed=el('button','Edit'),act=el('span');ed.onclick=()=>edit(e);
+ $('list').replaceChildren(...rows.map(e=>{const li=el('li'),d=el('div'),b=el('button','Delete'),ed=el('button','Edit'),act=el('span');ed.onclick=()=>edit(e);ed.disabled=b.disabled=locked(e);
   const k=taken(e,cur),n=count(e,cur),st=k===n?'Taken':k?'Partly taken':'Planned';
   d.append(el('div',e.type+': '+n+' day(s), '+st),el('small',e.from+(e.to!==e.from?' to '+e.to:'')+(e.note?', '+e.note:'')));
   b.onclick=()=>{if(confirm('Delete this leave?')){S.entries=S.entries.filter(x=>x!==e);if(E===e)stopEdit();save();render()}};act.append(ed,b);li.append(d,act);return li}));
@@ -83,7 +86,7 @@ function calendar(){
 }
 function tab(man){$('man').hidden=!man;$('dash').hidden=man;$('tMan').setAttribute('aria-pressed',man);$('tDash').setAttribute('aria-pressed',!man)}
 function stopEdit(){E=null;$('f').reset();$('ftitle').textContent='Add leave';$('savebtn').textContent='Save leave';$('cancel').hidden=true}
-function edit(e){E=e;tab(true);$('type').value=e.type;$('from').value=e.from;$('to').value=e.to;$('half').checked=e.half;$('note').value=e.note||'';
+function edit(e){if(locked(e))return alert('Taken leave cannot be edited or deleted.');E=e;tab(true);$('type').value=e.type;$('from').value=e.from;$('to').value=e.to;$('half').checked=e.half;$('note').value=e.note||'';
  $('ftitle').textContent='Edit leave';$('savebtn').textContent='Update leave';$('cancel').hidden=false;$('ftitle').scrollIntoView()}
 function move(n){M=new Date(M.getFullYear(),M.getMonth()+n,1);const y=String(M.getFullYear());$('year').add(new Option(y));$('year').value=y;render()}
 $('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);
@@ -97,16 +100,56 @@ $('f').onsubmit=ev=>{ev.preventDefault();
  const others=S.entries.filter(x=>x!==E);
  const nd=days(e);if(!nd.length)return alert('Those dates are all weekends or holidays.');
  if(others.some(x=>!(x.half&&e.half&&x.from===e.from&&others.filter(z=>z.from===e.from).length<2)&&days(x).some(d=>nd.includes(d))))return alert('These dates overlap leave you already recorded.');
- for(const y of new Set(nd.map(d=>d.slice(0,4)))){const left=Q[e.type]-used(e.type,y,others)-count(e,y);
+ for(const y of new Set(nd.map(d=>d.slice(0,4)))){if(!S.ent[y]){$('year').add(new Option(y));$('year').value=y;M=new Date(+y,+e.from.slice(5,7)-1,1);render();tab(false);return alert('Set your entitlement for '+y+' first, then save the leave again.')}
+  const left=S.ent[y][e.type]-used(e.type,y,others)-count(e,y);
   if(left<0&&!confirm(e.type+' leave will be over by '+(-left)+' day(s) in '+y+'. Save anyway?'))return}
+ if(locked(e)&&!confirm('This leave counts as taken. You cannot edit or delete it after saving. Save?'))return;
  if(E)S.entries[S.entries.indexOf(E)]=e;else S.entries.push(e);save();stopEdit();M=new Date(+e.from.slice(0,4),+e.from.slice(5,7)-1,1);$('year').add(new Option(e.from.slice(0,4)));$('year').value=e.from.slice(0,4);render()};
 $('year').onchange=()=>{M=new Date(+$('year').value,M.getMonth(),1);render()};
 $('hol').value=S.hol;$('wk').value=S.wk;
 $('hol').onchange=$('wk').onchange=()=>{S.hol=$('hol').value;S.wk=$('wk').value;save();render()};
-$('exp').onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='leave-backup.json';a.click()};
+async function give(blob,name){const f=new File([blob],name,{type:blob.type});
+ if(navigator.canShare&&navigator.canShare({files:[f]})&&/iPhone|iPad/.test(navigator.userAgent)){try{await navigator.share({files:[f]})}catch(e){if(e.name!=='AbortError')alert('Could not share the file.')}return}
+ const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;a.click()}
+$('exp').onclick=()=>give(new Blob([JSON.stringify(S)],{type:'application/json'}),'leave-backup.json');
+function sheets(){
+ const h=[['Year','Type','From','To','Days','Taken','Planned','Status','Half day','Note']],bal=[['Year','Type','Entitlement','Taken','Planned','Remaining']];
+ const years=[...new Set([...Object.keys(S.ent),...S.entries.flatMap(e=>days(e).map(d=>d.slice(0,4)))])].sort();
+ for(const y of years){
+  for(const e of [...S.entries].sort((a,b)=>a.from.localeCompare(b.from))){const n=count(e,y);if(!n)continue;const k=taken(e,y);
+   h.push([+y,e.type,e.from,e.to,n,k,n-k,k===n?'Taken':k?'Partly taken':'Planned',e.half?'Yes':'No',e.note||''])}
+  for(const t of Object.keys(Q)){const u=used(t,y),k=S.entries.filter(e=>e.type===t).reduce((n,e)=>n+taken(e,y),0),q=S.ent[y]?S.ent[y][t]:null;
+   bal.push([+y,t,q===null?'Not set':q,k,u-k,q===null?'':q-u])}}
+ return [['Leave history',h],['Balance',bal]];
+}
+function xlsx(sh){
+ const x=s=>String(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',ns='http://schemas.openxmlformats.org/',ct='application/vnd.openxmlformats-officedocument.spreadsheetml.';
+ const rel=(id,type,to)=>`<Relationship Id="${id}" Type="${ns}officeDocument/2006/relationships/${type}" Target="${to}"/>`;
+ const rels=r=>`<Relationships xmlns="${ns}package/2006/relationships">${r}</Relationships>`;
+ const files=[['[Content_Types].xml',`<Types xmlns="${ns}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${ct}sheet.main+xml"/>${sh.map((s,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="${ct}worksheet+xml"/>`).join('')}</Types>`],
+ ['_rels/.rels',rels(rel('rId1','officeDocument','xl/workbook.xml'))],
+ ['xl/workbook.xml',`<workbook xmlns="${ns}spreadsheetml/2006/main" xmlns:r="${ns}officeDocument/2006/relationships"><sheets>${sh.map((s,i)=>`<sheet name="${s[0]}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`],
+ ['xl/_rels/workbook.xml.rels',rels(sh.map((s,i)=>rel('rId'+(i+1),'worksheet',`worksheets/sheet${i+1}.xml`)).join(''))],
+ ...sh.map((s,i)=>[`xl/worksheets/sheet${i+1}.xml`,`<worksheet xmlns="${ns}spreadsheetml/2006/main"><cols><col min="1" max="10" width="14" customWidth="1"/></cols><sheetData>${s[1].map(r=>`<row>${r.map(v=>typeof v==='number'?`<c><v>${v}</v></c>`:`<c t="inlineStr"><is><t>${x(v)}</t></is></c>`).join('')}</row>`).join('')}</sheetData></worksheet>`])];
+ const enc=new TextEncoder(),le=(v,n)=>Array.from({length:n},(_,i)=>(v>>>(8*i))&255);
+ const crc=b=>{let c=-1;for(const v of b){c^=v;for(let k=0;k<8;k++)c=(c>>>1)^(0xedb88320&-(c&1))}return(c^-1)>>>0};
+ const parts=[],dir=[];let off=0;
+ for(const [name,body] of files){const nm=enc.encode(name),data=enc.encode(head+body);
+  const meta=[...le(20,2),...le(0,2),...le(0,2),...le(0,2),...le(33,2),...le(crc(data),4),...le(data.length,4),...le(data.length,4),...le(nm.length,2),...le(0,2)];
+  parts.push(new Uint8Array([...le(0x04034b50,4),...meta]),nm,data);
+  dir.push(new Uint8Array([...le(0x02014b50,4),...le(20,2),...meta,...le(0,10),...le(off,4)]),nm);
+  off+=30+nm.length+data.length}
+ const size=dir.reduce((n,a)=>n+a.length,0);
+ return new Blob([...parts,...dir,new Uint8Array([...le(0x06054b50,4),...le(0,4),...le(files.length,2),...le(files.length,2),...le(size,4),...le(off,4),...le(0,2)])],{type:ct+'sheet'});
+}
+$('xls').onclick=()=>give(xlsx(sheets()),'leave-history.xlsx');
+$('ef').onsubmit=ev=>{ev.preventDefault();const y=$('year').value,v={Annual:+$('eA').value,Casual:+$('eC').value,Sick:+$('eS').value};
+ if(S.ent[y]||!confirm(y+': Annual '+v.Annual+', Casual '+v.Casual+', Sick '+v.Sick+'. This cannot be changed later. Save?'))return;
+ S.ent[y]=v;save();render()};
 $('imp').onchange=async()=>{try{const d=JSON.parse(await $('imp').files[0].text());
  const ok=/^\d{4}-\d\d-\d\d$/;if(!d.entries.every(e=>Q[e.type]&&ok.test(e.from)&&ok.test(e.to)))throw 0;
- if(confirm('Replace all data on this device with the backup?')){stopEdit();S={entries:d.entries,hol:String(d.hol||''),wk:d.wk||'0,6'};save();$('hol').value=S.hol;$('wk').value=S.wk;render()}
+ if(confirm('Replace all data on this device with the backup?')){stopEdit();S={entries:d.entries,hol:String(d.hol||''),wk:d.wk||'0,6',ent:Object.assign({},d.ent,S.ent)};save();$('hol').value=S.hol;$('wk').value=S.wk;render()}
 }catch(e){alert('That file is not a valid backup.')}$('imp').value=''};
 render();
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
