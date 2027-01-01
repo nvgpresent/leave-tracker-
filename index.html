@@ -19,14 +19,23 @@ nav{display:flex;gap:8px;margin-bottom:12px}nav button{flex:1;margin:0}nav butto
 .cal .off{opacity:.45}.cal .now{border:2px solid var(--ink)}.cal .Annual,.cal .Casual,.cal .Sick{color:#fff;border-color:transparent}.cal .Annual{background:#0f6b66}.cal .Casual{background:#8a5300}.cal .Sick{background:#a3324a}.cal .Annual small,.cal .Casual small,.cal .Sick small{color:#fff}
 .mh{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.mh button{margin:0;min-width:48px}li span{display:flex;gap:6px;align-items:start}
 .cal .plan{border:3px dashed var(--ink)}
+
+:root{color-scheme:dark;--bg:#000;--card:#0d0f12;--ink:#fff;--mut:#a8adb8;--line:#25282e;--acc:#1d2a4a}
+.main,#tMan,#tDash{background:#1d2a4a;color:#fff;border:0;width:100%;padding:14px}
+header{background:#1d2a4a;border-radius:12px;padding:14px;display:flex;justify-content:space-between;align-items:start}header h1{margin:0}header select{width:auto;color:#6fd47c;padding:4px 10px}
+#bals{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.tile{border-radius:10px;padding:10px}.tile b{display:block;font-size:1.8rem}.tile small{display:block}
+.tile.Annual{background:#0c1c10;color:#5fc46c}.tile.Casual{background:#0c1324;color:#5f8ff5}.tile.Sick{background:#221a06;color:#d9a23a}
+.cal button{background:transparent;border:0}.cal .off{background:#2a2a2c;opacity:1}.cal .now{border:2px solid #fff}
+.cal .Annual{background:#12301a;color:#6fd47c}.cal .Casual{background:#11264a;color:#7aa6ff}.cal .Sick{background:#3a2408;color:#f0ac4a}.cal .Annual small,.cal .Casual small,.cal .Sick small{color:inherit}.cal .plan{border:2px dashed currentColor}
+#sum,#next_up{margin-top:8px}#chart{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;text-align:center;font-size:.65rem}.col{height:110px;display:flex;flex-direction:column-reverse}.col i{display:block}
+i.Annual{background:#5fc46c}i.Casual{background:#5f8ff5}i.Sick{background:#d9a23a}i.pl{opacity:.4}
 </style></head><body><main>
-<h1>Leave Tracker</h1>
-<nav><button id="tDash" aria-pressed="true">Dashboard</button><button id="tMan" aria-pressed="false">Manage leaves</button></nav>
-<label>Year<select id="year"></select></label><div id="bals" style="margin-top:12px"></div>
+<div id="home"><header><div><h1>Leave Management</h1><small>Personal leave overview</small></div><select id="year" aria-label="Year"></select></header>
+<div id="bals" style="margin-top:12px"></div><section id="sum"></section>
 <section id="setup" hidden><b id="stitle"></b><form id="ef"><label>Annual<input type="number" id="eA" min="0" max="366" step="0.5" value="14" required></label><label>Casual<input type="number" id="eC" min="0" max="366" step="0.5" value="7" required></label><label>Sick<input type="number" id="eS" min="0" max="366" step="0.5" value="7" required></label><button class="main">Save entitlement</button></form><small>It can't be changed after saving.</small></section>
-<div id="dash"><h2>Calendar</h2><section><div class="mh"><button id="prev" aria-label="Previous month">&lt;</button><b id="month"></b><button id="next" aria-label="Next month">&gt;</button></div><div class="cal" id="cal"></div>
-<small>A = Annual, C = Casual, S = Sick, ½ = half day, H = holiday, dashed border = planned. Tap a leave day to edit.</small></section></div>
-<div id="man" hidden><h2 id="ftitle">Add leave</h2><section><form id="f">
+<div id="dash"><section><div class="mh"><button id="prev" aria-label="Previous month">&lt;</button><b id="month"></b><button id="next" aria-label="Next month">&gt;</button></div><div class="cal" id="cal"></div>
+<small>A = Annual, C = Casual, S = Sick, ½ = half day, H = holiday, dashed border = planned. Tap a leave day to edit.</small></section><section id="next_up"></section><h2>Monthly usage (days)</h2><section><div id="chart"></div><small>Green Annual, blue Casual, amber Sick. Faded = planned.</small></section><button type="button" id="tMan">+ Apply for Leave</button></div></div>
+<div id="man" hidden><button type="button" id="tDash">Back to home</button><h2 id="ftitle">Add leave</h2><section><form id="f">
 <label>Type<select id="type"></select></label>
 <label>From<input type="date" id="from" required></label>
 <label>To<input type="date" id="to" required></label>
@@ -58,10 +67,9 @@ function render(){
  const ys=[...new Set([cur,now,String(+now+1),...S.entries.flatMap(e=>[e.from.slice(0,4),e.to.slice(0,4)])])].sort();
  $('year').replaceChildren(...ys.map(y=>new Option(y)));$('year').value=cur;
  const q=S.ent[cur];$('setup').hidden=!!q;$('stitle').textContent='Set your leave entitlement for '+cur;
- $('bals').replaceChildren(...Object.keys(q||{}).map(t=>{const u=used(t,cur),s=el('section');s.className='bal';
-  s.append(el('div',t+' leave'),el('b',(q[t]-u)+' left'),el('small',' of '+q[t]));
-  const tk=S.entries.filter(e=>e.type===t).reduce((n,e)=>n+taken(e,cur),0);s.append(el('div','Taken: '+tk+', Planned: '+(u-tk)));
-  const bar=el('div'),i=el('i');bar.className='bar';i.style.width=(q[t]?Math.max(0,(q[t]-u)/q[t]*100):0)+'%';bar.append(i);s.append(bar);return s}));
+ $('bals').replaceChildren(...Object.keys(q||{}).map(t=>{const u=used(t,cur),tk=S.entries.filter(e=>e.type===t).reduce((n,e)=>n+taken(e,cur),0),s=el('div');s.className='tile '+t;
+  s.append(el('b',q[t]-u),el('span',t),el('small','left of '+q[t]));return s}));
+ extras(cur,q);
  const rows=S.entries.filter(e=>e.from.startsWith(cur)||e.to.startsWith(cur)).sort((a,b)=>b.from.localeCompare(a.from));
  $('list').replaceChildren(...rows.map(e=>{const li=el('li'),d=el('div'),b=el('button','Delete'),ed=el('button','Edit'),act=el('span');ed.onclick=()=>edit(e);ed.disabled=b.disabled=locked(e);
   const k=taken(e,cur),n=count(e,cur),st=k===n?'Taken':k?'Partly taken':'Planned';
@@ -70,11 +78,26 @@ function render(){
  if(!rows.length)$('list').append(el('li','No leave recorded for '+cur+'.'));
  calendar();
 }
+function extras(y,q){
+ const types=Object.keys(Q),tk=types.map(t=>S.entries.filter(e=>e.type===t).reduce((n,e)=>n+taken(e,y),0)),total=tk.reduce((a,b)=>a+b,0);
+ $('sum').replaceChildren(el('div','Total leave taken in '+y+': '+total+' day(s)'),el('small',types.map((t,i)=>t+' '+tk[i]).join(', ')));
+ if(q)$('sum').append(el('div','Remaining balance: '+types.reduce((n,t)=>n+q[t]-used(t,y),0)+' day(s)'));
+ const up=S.entries.filter(e=>e.to>todayStr()&&days(e).some(d=>d>todayStr())).sort((a,b)=>a.from.localeCompare(b.from))[0];
+ $('next_up').replaceChildren(el('b','Upcoming planned leave'));
+ if(up){const n=days(up).filter(d=>d>todayStr()).length*(up.half?.5:1);$('next_up').append(el('div',up.from+(up.to!==up.from?' to '+up.to:'')+', '+up.type+' leave'),el('small',n+' working day(s) planned'))}
+ else $('next_up').append(el('div','No planned leave.'));
+ const data=Array.from({length:12},(_,m)=>{const key=y+'-'+String(m+1).padStart(2,'0');
+  return types.flatMap(t=>{const es=S.entries.filter(e=>e.type===t),all=es.reduce((n,e)=>n+count(e,key),0),done=es.reduce((n,e)=>n+taken(e,key),0);return[[t,done],[t+' pl',all-done]]}).filter(x=>x[1])});
+ const sums=data.map(d=>d.reduce((n,x)=>n+x[1],0)),max=Math.max(5,...sums);
+ $('chart').replaceChildren(...data.map((d,m)=>{const w=el('div'),c=el('div');c.className='col';
+  for(const [cls,v] of d){const i=el('i');i.className=cls;i.style.height=v/max*100+'%';c.append(i)}
+  w.append(el('div',sums[m]||''),c,el('div','JFMAMJJASOND'[m]));return w}));
+}
 function calendar(){
  const y=M.getFullYear(),m=M.getMonth(),off=S.wk.split(',').map(Number),hol=S.hol.split(',').map(s=>s.trim()),t=new Date(),today=todayStr();
  $('month').textContent=M.toLocaleDateString(undefined,{month:'long',year:'numeric'});
- const cells=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>el('small',d));
- for(let i=0;i<M.getDay();i++)cells.push(el('span'));
+ const cells=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>el('small',d));
+ for(let i=0;i<(M.getDay()+6)%7;i++)cells.push(el('span'));
  for(let n=1;n<=new Date(y,m+1,0).getDate();n++){
   const iso=y+'-'+String(m+1).padStart(2,'0')+'-'+String(n).padStart(2,'0'),es=S.entries.filter(e=>days(e).includes(iso)),b=el('button',n),h=hol.includes(iso);
   b.type='button';
@@ -84,7 +107,7 @@ function calendar(){
   cells.push(b)}
  $('cal').replaceChildren(...cells);
 }
-function tab(man){$('man').hidden=!man;$('dash').hidden=man;$('tMan').setAttribute('aria-pressed',man);$('tDash').setAttribute('aria-pressed',!man)}
+function tab(man){$('man').hidden=!man;$('home').hidden=man;scrollTo(0,0)}
 function stopEdit(){E=null;$('f').reset();$('ftitle').textContent='Add leave';$('savebtn').textContent='Save leave';$('cancel').hidden=true}
 function edit(e){if(locked(e))return alert('Taken leave cannot be edited or deleted.');E=e;tab(true);$('type').value=e.type;$('from').value=e.from;$('to').value=e.to;$('half').checked=e.half;$('note').value=e.note||'';
  $('ftitle').textContent='Edit leave';$('savebtn').textContent='Update leave';$('cancel').hidden=false;$('ftitle').scrollIntoView()}
